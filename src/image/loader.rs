@@ -112,6 +112,16 @@ impl ImageLoader {
 
     /// Load an image, using cache if available.
     pub fn load(&self, image_path: &str) -> Option<DynamicImage> {
+        if image_path.starts_with("http://") || image_path.starts_with("https://") {
+            let path_key = PathBuf::from(image_path);
+            if let Some(img) = self.cache.get(&path_key) {
+                return Some(img);
+            }
+            let img = fetch_remote_image(image_path)?;
+            self.cache.insert(path_key, img.clone());
+            return Some(img);
+        }
+
         let full_path = self.resolve_path(image_path);
 
         if let Some(img) = self.cache.get(&full_path) {
@@ -125,6 +135,9 @@ impl ImageLoader {
 
     /// Load an image synchronously (for use in non-async contexts).
     pub fn load_sync(&self, image_path: &str) -> Option<DynamicImage> {
+        if image_path.starts_with("http://") || image_path.starts_with("https://") {
+            return fetch_remote_image(image_path);
+        }
         let full_path = self.resolve_path(image_path);
         image::open(&full_path).ok()
     }
@@ -148,6 +161,14 @@ impl ImageLoader {
     pub fn clear_cache(&self) {
         self.cache.clear();
     }
+}
+
+fn fetch_remote_image(url: &str) -> Option<DynamicImage> {
+    let response = ureq::get(url).call().ok()?;
+    let mut reader = response.into_reader();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut reader, &mut bytes).ok()?;
+    image::load_from_memory(&bytes).ok()
 }
 
 #[cfg(test)]
